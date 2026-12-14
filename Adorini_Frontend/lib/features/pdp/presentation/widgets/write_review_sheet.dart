@@ -1,12 +1,16 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/constants/domain_enums.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../data/pdp_api.dart';
 import '../../domain/pdp_providers.dart';
 
 class WriteReviewSheet extends ConsumerStatefulWidget {
@@ -30,8 +34,73 @@ class _WriteReviewSheetState extends ConsumerState<WriteReviewSheet> {
   FitTag? _fitTag = FitTag.trueToSize;
   int? _purchasedSize;
   final TextEditingController _bodyController = TextEditingController();
+  final ImagePicker _picker = ImagePicker();
+  final List<ReviewPhoto> _photos = <ReviewPhoto>[];
   bool _submitting = false;
   String? _error;
+
+  /// Server limits: 5 photos, 5 MB each, JPEG / PNG / WebP.
+  static const int _maxPhotos = 5;
+  static const int _maxPhotoBytes = 5 * 1024 * 1024;
+
+  Future<void> _addPhotos() async {
+    final int remaining = _maxPhotos - _photos.length;
+    if (remaining <= 0) return;
+
+    // Resizing and a quality setting also make the picker re-encode HEIC
+    // (the iPhone default, which the server refuses) as JPEG.
+    const double maxWidth = 1600;
+    const int quality = 85;
+    final List<XFile> picked;
+    try {
+      if (remaining == 1) {
+        final XFile? one = await _picker.pickImage(
+          source: ImageSource.gallery,
+          maxWidth: maxWidth,
+          imageQuality: quality,
+        );
+        picked = one == null ? <XFile>[] : <XFile>[one];
+      } else {
+        picked = await _picker.pickMultiImage(
+          maxWidth: maxWidth,
+          imageQuality: quality,
+          limit: remaining,
+        );
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not open your photos.');
+      return;
+    }
+
+    final List<ReviewPhoto> accepted = <ReviewPhoto>[];
+    int skipped = 0;
+    for (final XFile file in picked.take(remaining)) {
+      final String? mimeType = _mimeTypeFor(file.name);
+      final Uint8List bytes = await file.readAsBytes();
+      if (mimeType == null || bytes.length > _maxPhotoBytes) {
+        skipped++;
+        continue;
+      }
+      accepted.add(ReviewPhoto(bytes: bytes, filename: file.name, mimeType: mimeType));
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _photos.addAll(accepted);
+      _error = skipped == 0
+          ? null
+          : '$skipped photo${skipped == 1 ? ' was' : 's were'} skipped — use '
+              'JPEG, PNG or WebP under 5 MB.';
+    });
+  }
+
+  static String? _mimeTypeFor(String filename) {
+    final String name = filename.toLowerCase();
+    if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
+    if (name.endsWith('.png')) return 'image/png';
+    if (name.endsWith('.webp')) return 'image/webp';
+    return null;
+  }
 
   @override
   void dispose() {
@@ -52,6 +121,7 @@ class _WriteReviewSheetState extends ConsumerState<WriteReviewSheet> {
             body: _bodyController.text.trim(),
             fitTag: _fitTag,
             purchasedNominalSize: widget.isFreeSize ? null : _purchasedSize,
+            photos: _photos,
           );
       ref.invalidate(productDetailProvider(widget.slug));
       ref.invalidate(productReviewsProvider(widget.slug));
@@ -150,6 +220,77 @@ class _WriteReviewSheetState extends ConsumerState<WriteReviewSheet> {
                 decoration: const InputDecoration(
                   labelText: 'Your review (optional)',
                   hintText: 'Share how the fabric, craft, and fit felt…',
+                ),
+              ),
+              Text('Photos (optional)', style: AppTypography.labelBold),
+              const SizedBox(height: AppSpacing.xs),
+              SizedBox(
+                height: 72,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: <Widget>[
+                    for (int i = 0; i < _photos.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(right: AppSpacing.xs),
+                        child: Stack(
+                          children: <Widget>[
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(AppRadius.md),
+                              child: Image.memory(
+                                _photos[i].bytes,
+                                width: 72,
+                                height: 72,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            Positioned(
+                              top: 2,
+                              right: 2,
+                              child: GestureDetector(
+                                onTap: _submitting
+                                    ? null
+                                    : () => setState(() => _photos.removeAt(i)),
+                                child: Container(
+                                  decoration: const BoxDecoration(
+                                    color: Colors.black54,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  padding: const EdgeInsets.all(2),
+                                  child: const Icon(Icons.close, size: 14, color: Colors.white),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (_photos.length < _maxPhotos)
+                      InkWell(
+                        onTap: _submitting ? null : _addPhotos,
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                        child: Container(
+                          width: 72,
+                          height: 72,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(AppRadius.md),
+                            border: Border.all(
+                              color: AppColors.outline.withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: <Widget>[
+                              const Icon(Icons.add_a_photo_outlined,
+                                  size: 22, color: AppColors.primary),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${_photos.length}/$_maxPhotos',
+                                style: AppTypography.bodyMd.copyWith(fontSize: 11),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
               if (_error != null) ...<Widget>[

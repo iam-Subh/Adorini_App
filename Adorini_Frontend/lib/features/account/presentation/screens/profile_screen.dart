@@ -101,17 +101,12 @@ class ProfileScreen extends ConsumerWidget {
               _AccountRow(
                 icon: Icons.settings_outlined,
                 label: 'Settings',
-                onTap: () => _showComingSoon(context, 'Settings'),
-              ),
-              _AccountRow(
-                icon: Icons.notifications_none_outlined,
-                label: 'Notifications',
-                onTap: () => _showComingSoon(context, 'Notifications'),
+                onTap: () => context.push('/profile/settings'),
               ),
               _AccountRow(
                 icon: Icons.policy_outlined,
                 label: 'Legal & Policies',
-                onTap: () => _showComingSoon(context, 'Legal & Policies'),
+                onTap: () => context.push('/profile/legal'),
               ),
             ],
           ),

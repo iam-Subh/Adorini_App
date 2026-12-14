@@ -10,22 +10,29 @@ import '../../../../core/theme/app_typography.dart';
 import '../../data/checkout_api.dart';
 import '../../domain/checkout_providers.dart';
 
-/// Modal bottom sheet to create and save a new delivery address.
+/// Modal bottom sheet to create a delivery address, or edit one when
+/// [existing] is given.
 class AddAddressSheet extends ConsumerStatefulWidget {
   const AddAddressSheet({
     super.key,
     this.initialPhone,
     this.initialName,
+    this.existing,
   });
 
   final String? initialPhone;
   final String? initialName;
 
-  /// Convenience helper to open the sheet.
+  /// The address being edited; null when adding a new one.
+  final Address? existing;
+
+  /// Convenience helper to open the sheet. Resolves to the saved address, or
+  /// null if the sheet was dismissed.
   static Future<Address?> show(
     BuildContext context, {
     String? initialPhone,
     String? initialName,
+    Address? existing,
   }) {
     return showModalBottomSheet<Address>(
       context: context,
@@ -34,6 +41,7 @@ class AddAddressSheet extends ConsumerStatefulWidget {
       builder: (BuildContext ctx) => AddAddressSheet(
         initialPhone: initialPhone,
         initialName: initialName,
+        existing: existing,
       ),
     );
   }
@@ -47,23 +55,38 @@ class _AddAddressSheetState extends ConsumerState<AddAddressSheet> {
 
   late final TextEditingController _nameController;
   late final TextEditingController _phoneController;
-  final TextEditingController _pincodeController = TextEditingController();
-  final TextEditingController _line1Controller = TextEditingController();
-  final TextEditingController _line2Controller = TextEditingController();
-  final TextEditingController _cityController = TextEditingController();
-  final TextEditingController _stateController = TextEditingController();
+  late final TextEditingController _pincodeController;
+  late final TextEditingController _line1Controller;
+  late final TextEditingController _line2Controller;
+  late final TextEditingController _cityController;
+  late final TextEditingController _stateController;
 
-  bool _isDefault = true;
+  late bool _isDefault;
+
+  bool get _isEditing => widget.existing != null;
   bool _isSubmitting = false;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
-    _nameController = TextEditingController(text: widget.initialName ?? '');
-    _phoneController = TextEditingController(
-      text: widget.initialPhone?.replaceAll(RegExp(r'^\+91|^91'), '') ?? '',
+    final Address? existing = widget.existing;
+    _nameController = TextEditingController(
+      text: existing?.recipientName ?? widget.initialName ?? '',
     );
+    _phoneController = TextEditingController(
+      text: (existing?.recipientPhone ?? widget.initialPhone)
+              ?.replaceAll(RegExp(r'^\+91|^91(?=\d{10}$)'), '') ??
+          '',
+    );
+    _pincodeController = TextEditingController(text: existing?.pincode ?? '');
+    _line1Controller = TextEditingController(text: existing?.line1 ?? '');
+    _line2Controller = TextEditingController(text: existing?.line2 ?? '');
+    _cityController = TextEditingController(text: existing?.city ?? '');
+    _stateController = TextEditingController(text: existing?.state ?? '');
+    // A new address defaults to becoming the default; an existing one keeps
+    // whatever it is.
+    _isDefault = existing?.isDefault ?? true;
   }
 
   @override
@@ -92,16 +115,31 @@ class _AddAddressSheetState extends ConsumerState<AddAddressSheet> {
           ? phone
           : '91$phone';
 
-      final Address newAddress = await ref.read(checkoutApiProvider).createAddress(
-            recipientName: _nameController.text.trim(),
-            recipientPhone: normalisedPhone,
-            line1: _line1Controller.text.trim(),
-            line2: _line2Controller.text.trim().isEmpty ? null : _line2Controller.text.trim(),
-            city: _cityController.text.trim(),
-            state: _stateController.text.trim(),
-            pincode: _pincodeController.text.trim(),
-            isDefault: _isDefault,
-          );
+      final String line2 = _line2Controller.text.trim();
+      final Address? existing = widget.existing;
+      final Address newAddress = existing != null
+          ? await ref.read(checkoutApiProvider).updateAddress(
+                id: existing.id,
+                recipientName: _nameController.text.trim(),
+                recipientPhone: normalisedPhone,
+                line1: _line1Controller.text.trim(),
+                line2: line2.isEmpty ? null : line2,
+                clearLine2: line2.isEmpty && (existing.line2?.isNotEmpty ?? false),
+                city: _cityController.text.trim(),
+                state: _stateController.text.trim(),
+                pincode: _pincodeController.text.trim(),
+                isDefault: _isDefault && !existing.isDefault ? true : null,
+              )
+          : await ref.read(checkoutApiProvider).createAddress(
+                recipientName: _nameController.text.trim(),
+                recipientPhone: normalisedPhone,
+                line1: _line1Controller.text.trim(),
+                line2: line2.isEmpty ? null : line2,
+                city: _cityController.text.trim(),
+                state: _stateController.text.trim(),
+                pincode: _pincodeController.text.trim(),
+                isDefault: _isDefault,
+              );
 
       // Refresh address list across the app
       ref.invalidate(addressListProvider);
@@ -161,7 +199,10 @@ class _AddAddressSheetState extends ConsumerState<AddAddressSheet> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: <Widget>[
-                  Text('Add Delivery Address', style: AppTypography.titleMd),
+                  Text(
+                    _isEditing ? 'Edit Address' : 'Add Delivery Address',
+                    style: AppTypography.titleMd,
+                  ),
                   IconButton(
                     icon: const Icon(Icons.close),
                     onPressed: () => Navigator.of(context).pop(),
@@ -300,13 +341,16 @@ class _AddAddressSheetState extends ConsumerState<AddAddressSheet> {
                 ),
               ),
               const SizedBox(height: AppSpacing.sm),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _isDefault,
-                onChanged: (bool? val) => setState(() => _isDefault = val ?? true),
-                title: Text('Make this my default address', style: AppTypography.bodyMd),
-                controlAffinity: ListTileControlAffinity.leading,
-              ),
+              // The default can only be moved by promoting another address,
+              // so an address that already is the default has nothing to tick.
+              if (!(widget.existing?.isDefault ?? false))
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _isDefault,
+                  onChanged: (bool? val) => setState(() => _isDefault = val ?? false),
+                  title: Text('Make this my default address', style: AppTypography.bodyMd),
+                  controlAffinity: ListTileControlAffinity.leading,
+                ),
               const SizedBox(height: AppSpacing.md),
               ElevatedButton(
                 onPressed: _isSubmitting ? null : _submit,

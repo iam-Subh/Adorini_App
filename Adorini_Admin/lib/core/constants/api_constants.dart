@@ -17,10 +17,27 @@ class ApiConstants {
   static const String otpVerify = '/auth/otp/verify';
   static const String refresh = '/auth/refresh';
 
-  // ---- admin ----
+  // ---- admin catalog ----
   static const String adminCategories = '/admin/categories';
   static const String adminBrands = '/admin/brands';
   static const String adminProducts = '/admin/products';
-  static String adminVariants = '/admin/variants';
+  static String adminProduct(String id) => '/admin/products/$id';
+  static String adminProductVariants(String productId) => '/admin/products/$productId/variants';
   static String adminProductMedia(String productId) => '/admin/products/$productId/media';
+  static const String adminVariants = '/admin/variants';
+  static String adminVariant(String id) => '/admin/variants/$id';
+  static const String adminSizeEnquiries = '/admin/size-enquiries';
+  static String adminSizeEnquiry(String id) => '/admin/size-enquiries/$id';
+
+  // ---- admin orders ----
+  static const String adminOrders = '/admin/orders';
+  static String adminOrder(String id) => '/admin/orders/$id';
+  static String adminOrderConfirm(String id) => '/admin/orders/$id/confirm';
+  static String adminOrderShip(String id) => '/admin/orders/$id/ship';
+  static String adminOrderCancel(String id) => '/admin/orders/$id/cancel';
+  static String adminOrderDeliver(String id) => '/admin/orders/$id/deliver';
+
+  // ---- returns ----
+  static const String adminReturns = '/admin/returns';
+  static String adminReturn(String id) => '/admin/returns/$id';
 }

@@ -29,7 +29,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Adorini uses the camera when you choose to take a new profile photo.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Adorini accesses your photos when you choose a profile picture from your gallery.</string>
+	<string>Adorini accesses your photos when you choose a profile picture or add photos to a product review.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -69,6 +69,15 @@
 		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<!-- Cashfree checkout: lets the payment page open the buyer's UPI app. -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>phonepe</string>
+		<string>tez</string>
+		<string>paytmmp</string>
+		<string>bhim</string>
+		<string>credpay</string>
 	</array>
 </dict>
 </plist>

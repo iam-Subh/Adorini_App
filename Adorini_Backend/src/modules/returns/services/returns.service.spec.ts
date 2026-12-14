@@ -1,11 +1,19 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 
 import { ReturnsService } from './returns.service';
-import { FitTag, OrderStatus, ReturnStatus } from '../../../common/enums/domain.enums';
+import {
+  FitTag,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+  ReturnStatus,
+} from '../../../common/enums/domain.enums';
 import { Order } from '../../../database/entities/order.entity';
 import { OrderItem } from '../../../database/entities/order-item.entity';
+import { ProductVariant } from '../../../database/entities/product-variant.entity';
 import { ReturnRequest } from '../../../database/entities/return-request.entity';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -19,6 +27,7 @@ describe('ReturnsService', () => {
   let ordersFindOne: jest.Mock;
   let itemsFind: jest.Mock;
   let itemsFindOne: jest.Mock;
+  let manager: { findOne: jest.Mock; save: jest.Mock; increment: jest.Mock };
 
   const deliveredOrder = (daysAgo: number): Partial<Order> => ({
     id: 'order-1',
@@ -56,6 +65,11 @@ describe('ReturnsService', () => {
     ordersFindOne = jest.fn();
     itemsFind = jest.fn().mockResolvedValue([]);
     itemsFindOne = jest.fn();
+    manager = {
+      findOne: jest.fn(),
+      save: jest.fn().mockImplementation((_entity: unknown, r: unknown) => Promise.resolve(r)),
+      increment: jest.fn().mockResolvedValue(undefined),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -73,6 +87,12 @@ describe('ReturnsService', () => {
         {
           provide: getRepositoryToken(OrderItem),
           useValue: { find: itemsFind, findOne: itemsFindOne },
+        },
+        {
+          provide: DataSource,
+          useValue: {
+            transaction: jest.fn((work: (m: typeof manager) => unknown) => work(manager)),
+          },
         },
       ],
     }).compile();
@@ -232,8 +252,8 @@ describe('ReturnsService', () => {
   });
 
   describe('review', () => {
-    it('stamps a resolution time when completed', async () => {
-      returnsFindOne.mockResolvedValue({
+    const request = (status: ReturnStatus, overrides: Partial<ReturnRequest> = {}) =>
+      ({
         id: 'return-1',
         orderId: 'order-1',
         orderItemId: 'item-1',
@@ -241,13 +261,31 @@ describe('ReturnsService', () => {
         reason: 'OTHER',
         comment: null,
         fitTag: null,
-        status: ReturnStatus.APPROVED,
+        status,
         adminNote: null,
         resolvedAt: null,
         createdAt: new Date(),
-        order: deliveredOrder(1) as Order,
-        orderItem: orderItem() as OrderItem,
+        ...overrides,
+      }) as ReturnRequest;
+
+    /** findOne is called for the request, then the order, then the item. */
+    function stubRows(row: ReturnRequest, item: Partial<OrderItem> = orderItem()): void {
+      manager.findOne.mockImplementation((entity: unknown) => {
+        if (entity === ReturnRequest) return Promise.resolve(row);
+        if (entity === Order) {
+          return Promise.resolve({
+            ...deliveredOrder(1),
+            paymentMethod: PaymentMethod.UPI,
+            paymentStatus: PaymentStatus.PAID,
+            shippingAddress: { recipientName: 'Ananya', recipientPhone: '919876543210' },
+          });
+        }
+        return Promise.resolve(item);
       });
+    }
+
+    it('stamps a resolution time when completed', async () => {
+      stubRows(request(ReturnStatus.APPROVED));
 
       const result = await service.review('return-1', ReturnStatus.COMPLETED, 'Received');
 
@@ -257,25 +295,56 @@ describe('ReturnsService', () => {
 
     it('leaves an approved-but-not-received request unresolved', async () => {
       // Approval is not the end of the story — the goods still have to come back.
-      returnsFindOne.mockResolvedValue({
-        id: 'return-1',
-        orderId: 'order-1',
-        orderItemId: 'item-1',
-        quantity: 1,
-        reason: 'OTHER',
-        comment: null,
-        fitTag: null,
-        status: ReturnStatus.REQUESTED,
-        adminNote: null,
-        resolvedAt: null,
-        createdAt: new Date(),
-        order: deliveredOrder(1) as Order,
-        orderItem: orderItem() as OrderItem,
-      });
+      stubRows(request(ReturnStatus.REQUESTED));
 
       const result = await service.review('return-1', ReturnStatus.APPROVED);
 
       expect(result.resolvedAt).toBeNull();
+      expect(manager.increment).not.toHaveBeenCalled();
+    });
+
+    it('puts the returned units back in stock on completion', async () => {
+      stubRows(request(ReturnStatus.APPROVED, { quantity: 2 }), orderItem({ variantId: 'var-1' }));
+
+      await service.review('return-1', ReturnStatus.COMPLETED);
+
+      expect(manager.increment).toHaveBeenCalledWith(
+        ProductVariant,
+        { id: 'var-1' },
+        'stockQuantity',
+        2,
+      );
+    });
+
+    it('refuses to reopen a completed return, so it cannot be restocked twice', async () => {
+      stubRows(request(ReturnStatus.COMPLETED));
+
+      await expect(service.review('return-1', ReturnStatus.REQUESTED)).rejects.toThrow(
+        ConflictException,
+      );
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it('refuses to complete a return that was never approved', async () => {
+      stubRows(request(ReturnStatus.REQUESTED));
+
+      await expect(service.review('return-1', ReturnStatus.COMPLETED)).rejects.toThrow(
+        ConflictException,
+      );
+      expect(manager.increment).not.toHaveBeenCalled();
+    });
+
+    it('gives staff the contact and refund amount', async () => {
+      stubRows(
+        request(ReturnStatus.REQUESTED, { quantity: 2 }),
+        orderItem({ unitPricePaise: 149900 }),
+      );
+
+      const result = await service.review('return-1', ReturnStatus.APPROVED);
+
+      expect(result.customerPhone).toBe('919876543210');
+      expect(result.paymentMethod).toBe(PaymentMethod.UPI);
+      expect(result.refundAmountPaise).toBe(299800);
     });
   });
 });

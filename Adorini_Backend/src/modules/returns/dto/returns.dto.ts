@@ -1,7 +1,12 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
-import { FitTag, ReturnStatus } from '../../../common/enums/domain.enums';
+import {
+  FitTag,
+  PaymentMethod,
+  PaymentStatus,
+  ReturnStatus,
+} from '../../../common/enums/domain.enums';
 
 /**
  * Reasons offered as a closed list rather than free text.
@@ -87,5 +92,15 @@ export const eligibleItemSchema = z.object({
   reasonIneligible: z.string().nullable(),
 });
 
+export const adminReturnRequestSchema = returnRequestSchema.extend({
+  customerName: z.string().nullable(),
+  customerPhone: z.string().nullable(),
+  paymentMethod: z.enum(PaymentMethod).nullable(),
+  paymentStatus: z.enum(PaymentStatus).nullable(),
+  /** Unit price × returned quantity, in paise. */
+  refundAmountPaise: z.number().int(),
+});
+
 export class ReturnRequestDto extends createZodDto(returnRequestSchema) {}
+export class AdminReturnRequestDto extends createZodDto(adminReturnRequestSchema) {}
 export class EligibleItemDto extends createZodDto(eligibleItemSchema) {}

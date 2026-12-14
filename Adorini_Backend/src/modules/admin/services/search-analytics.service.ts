@@ -52,10 +52,7 @@ export class SearchAnalyticsService {
       .addSelect('COUNT(*)::int', 'searches')
       // The same term can return different counts over time as stock changes;
       // the newest is the only one that describes the shop as it is now.
-      .addSelect(
-        '(ARRAY_AGG(sq.result_count ORDER BY sq.created_at DESC))[1]',
-        'latestResultCount',
-      )
+      .addSelect('(ARRAY_AGG(sq.result_count ORDER BY sq.created_at DESC))[1]', 'latestResultCount')
       .addSelect('MAX(sq.created_at)', 'lastSearchedAt')
       .where('sq.created_at >= :since', { since })
       .groupBy('sq.normalisedTerm')

@@ -11,7 +11,7 @@ import '../../data/checkout_api.dart';
 import '../../domain/checkout_providers.dart';
 
 /// A COD order stays in PENDING_VERIFICATION until the buyer confirms the
-/// intent code sent by SMS — this is what moves it to CONFIRMED.
+/// intent code sent on WhatsApp — this is what moves it to CONFIRMED.
 class CodVerificationScreen extends ConsumerStatefulWidget {
   const CodVerificationScreen({required this.order, super.key});
 
@@ -87,7 +87,7 @@ class _CodVerificationScreenState extends ConsumerState<CodVerificationScreen> {
             const SizedBox(height: AppSpacing.xs),
             Text(
               '${widget.order.totalPaise.asRupees} payable on delivery. '
-              'Enter the code we sent by SMS to confirm this order.',
+              'Enter the code we sent on WhatsApp to confirm this order.',
               style: AppTypography.bodyMd,
             ),
             const SizedBox(height: AppSpacing.lg),

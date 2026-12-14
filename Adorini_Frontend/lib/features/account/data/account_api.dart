@@ -13,6 +13,15 @@ class AccountApi {
 
   final Dio _dio;
 
+  /// Permanently deletes the account. The server erases personal data and
+  /// ends every session; order records are kept without personal details.
+  ///
+  /// Fails with 409 (`ACCOUNT_HAS_ACTIVE_ORDERS` / `ACCOUNT_HAS_OPEN_RETURNS`)
+  /// while an order or return is still in progress.
+  Future<void> deleteAccount() async {
+    await _dio.delete<void>(ApiConstants.me);
+  }
+
   Future<PublicUser> getProfile() async {
     final Response<Map<String, dynamic>> response =
         await _dio.get<Map<String, dynamic>>(ApiConstants.me);

@@ -3,6 +3,7 @@
   "_android_emulator": "http://10.0.2.2:3000/api",
   "_ios_simulator_or_web": "http://localhost:3000/api",
   "_physical_device": "http://<your-pc-lan-ip>:3000/api  (ipconfig -> IPv4 of Wi-Fi)",
-
-  "API_BASE_URL": "http://10.0.2.2:3000/api"
+  "API_BASE_URL": "http://10.0.2.2:3000/api",
+  "_cashfree": "SANDBOX for development; release builds must use PRODUCTION, matching the backend CASHFREE_ENV.",
+  "CASHFREE_ENV": "SANDBOX"
 }

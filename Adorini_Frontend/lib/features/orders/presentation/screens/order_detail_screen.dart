@@ -10,6 +10,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/money.dart';
+import '../../../checkout/presentation/screens/payment_screen.dart';
 import '../../data/orders_api.dart';
 import '../../domain/orders_providers.dart';
 
@@ -41,6 +42,19 @@ class _Body extends ConsumerWidget {
   const _Body({required this.detail});
 
   final OrderDetail detail;
+
+  Future<void> _completePayment(BuildContext context, WidgetRef ref) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => PaymentScreen(
+          orderId: detail.id,
+          orderNumber: detail.orderNumber,
+          totalPaise: detail.totalPaise,
+        ),
+      ),
+    );
+    ref.invalidate(orderDetailProvider(detail.id));
+  }
 
   Future<void> _requestRedelivery(BuildContext context, WidgetRef ref) async {
     try {
@@ -209,6 +223,17 @@ class _Body extends ConsumerWidget {
         Text(detail.shippingAddress.formatted, style: AppTypography.bodyMd),
 
         const SizedBox(height: AppSpacing.xl),
+        // A prepaid order whose payment never went through (closed the
+        // Cashfree page, payment failed, app killed mid-payment).
+        if (detail.status == OrderStatus.ordered &&
+            detail.paymentMethod != PaymentMethod.cod &&
+            detail.paymentStatus != PaymentStatus.paid) ...<Widget>[
+          ElevatedButton(
+            onPressed: () => _completePayment(context, ref),
+            child: const Text('COMPLETE PAYMENT'),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
         // Returns open only once the parcel has actually been delivered.
         if (detail.status == OrderStatus.delivered)
           OutlinedButton(

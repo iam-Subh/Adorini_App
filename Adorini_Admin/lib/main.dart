@@ -5,8 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/network/dio_client.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/login_screen.dart';
-import 'features/products/add_product_screen.dart';
 import 'features/products/admin_catalog_api.dart';
+import 'features/shell/admin_shell.dart';
 
 void main() {
   runApp(const ProviderScope(child: AdorniAdminApp()));
@@ -62,7 +62,7 @@ class _StartupGateState extends ConsumerState<_StartupGate> {
         if (snapshot.connectionState != ConnectionState.done) {
           return const Scaffold(body: Center(child: CircularProgressIndicator()));
         }
-        return snapshot.data == true ? const AddProductScreen() : const LoginScreen();
+        return snapshot.data == true ? const AdminShell() : const LoginScreen();
       },
     );
   }

@@ -1,7 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
-import { OrderStatus, PaymentMethod } from '../../../common/enums/domain.enums';
+import { OrderStatus, PaymentMethod, PaymentStatus } from '../../../common/enums/domain.enums';
 
 /**
  * Note what this body does **not** contain: no prices, no discount, no delivery
@@ -59,6 +59,18 @@ export const codResentSchema = z.object({
   expiresInSeconds: z.number().int(),
 });
 
+export const paymentCheckSchema = z.object({
+  status: z.enum(OrderStatus),
+  paymentStatus: z.enum(PaymentStatus),
+  /**
+   * Set only while the order is still unpaid and Cashfree will still take
+   * payment for it — open it with the SDK to retry. Null once paid, expired
+   * or cancelled.
+   */
+  paymentSessionId: z.string().nullable(),
+});
+
 export class PlacedOrderDto extends createZodDto(placedOrderSchema) {}
+export class PaymentCheckDto extends createZodDto(paymentCheckSchema) {}
 export class CodVerifiedDto extends createZodDto(codVerifiedSchema) {}
 export class CodResentDto extends createZodDto(codResentSchema) {}

@@ -17,6 +17,7 @@ import '../../data/checkout_api.dart';
 import '../../domain/checkout_providers.dart';
 import '../widgets/add_address_sheet.dart';
 import 'cod_verification_screen.dart';
+import 'payment_screen.dart';
 
 class CheckoutScreen extends ConsumerStatefulWidget {
   const CheckoutScreen({super.key});
@@ -69,11 +70,21 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           ),
         );
         if (mounted) context.go('/profile/orders/${order.orderId}');
-      } else if (order.paymentSessionId != null) {
-        // Prepaid: the Cashfree SDK opens this session and the order confirms
-        // when the payment webhook lands. SDK integration is not wired yet.
-        setState(() => _error =
-            'Online payment is not available in this build yet. Please choose Cash on delivery.');
+      } else if (order.paymentMethod != PaymentMethod.cod) {
+        // Prepaid: Cashfree takes the payment, then the backend confirms it
+        // with Cashfree. A missing session (Cashfree unreachable at placement)
+        // is fetched by the payment screen itself.
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (BuildContext context) => PaymentScreen(
+              orderId: order.orderId,
+              orderNumber: order.orderNumber,
+              totalPaise: order.totalPaise,
+              paymentSessionId: order.paymentSessionId,
+            ),
+          ),
+        );
+        if (mounted) context.go('/profile/orders/${order.orderId}');
       } else {
         context.go('/profile/orders/${order.orderId}');
       }
@@ -224,13 +235,22 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             groupValue: _paymentMethod,
             onChanged: (PaymentMethod? value) =>
                 setState(() => _paymentMethod = value ?? PaymentMethod.cod),
-            child: Column(
-              children: PaymentMethod.values
-                  .map((PaymentMethod method) => RadioListTile<PaymentMethod>(
-                        value: method,
-                        title: Text(method.label),
-                      ))
-                  .toList(),
+            // Cashfree's hosted page offers every online method (UPI, cards,
+            // net banking, wallets), so one "pay online" choice covers them;
+            // it is recorded as UPI, the method most buyers pick there.
+            child: const Column(
+              children: <Widget>[
+                RadioListTile<PaymentMethod>(
+                  value: PaymentMethod.upi,
+                  title: Text('Pay online'),
+                  subtitle: Text('UPI, cards, net banking and wallets'),
+                ),
+                RadioListTile<PaymentMethod>(
+                  value: PaymentMethod.cod,
+                  title: Text('Cash on delivery'),
+                  subtitle: Text('Confirm with a code we send on WhatsApp'),
+                ),
+              ],
             ),
           ),
 

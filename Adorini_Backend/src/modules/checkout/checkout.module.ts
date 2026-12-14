@@ -14,6 +14,7 @@ import { WalletTransaction } from '../../database/entities/wallet-transaction.en
 import { AuthModule } from '../auth/auth.module';
 import { CartModule } from '../cart/cart.module';
 import { CouponsModule } from '../coupons/coupons.module';
+import { OrdersModule } from '../orders/orders.module';
 import { PaymentsModule } from '../../providers/payments/payments.module';
 import { WhatsappModule } from '../../providers/whatsapp/whatsapp.module';
 
@@ -38,6 +39,9 @@ import { WhatsappModule } from '../../providers/whatsapp/whatsapp.module';
     AuthModule,
     WhatsappModule,
     PaymentsModule,
+    // OrderTransitionService — confirming a payment makes the same state
+    // transition the Cashfree webhook does.
+    OrdersModule,
   ],
   controllers: [CheckoutController],
   providers: [CheckoutService],

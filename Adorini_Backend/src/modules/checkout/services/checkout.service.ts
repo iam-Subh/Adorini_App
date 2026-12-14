@@ -30,6 +30,8 @@ import { OtpService } from '../../auth/services/otp.service';
 import { WhatsAppService } from '../../../providers/whatsapp/whatsapp.service';
 import { PaymentsService } from '../../../providers/payments/payments.service';
 import { CouponsService } from '../../coupons/services/coupons.service';
+import { statusAfterSuccessfulPayment } from '../../orders/services/order-state-machine';
+import { OrderTransitionService } from '../../orders/services/order-transition.service';
 import type { Env } from '../../../config/env.validation';
 
 export interface PlaceOrderInput {
@@ -54,6 +56,18 @@ export interface PlacedOrder {
   requiresCodVerification: boolean;
 }
 
+/** Where a prepaid order's payment stands, as `confirmPayment` found it. */
+export interface PaymentCheck {
+  status: OrderStatus;
+  paymentStatus: PaymentStatus;
+  /** Reopen this with the SDK to retry; null once there is nothing to pay. */
+  paymentSessionId: string | null;
+}
+
+/** Cashfree's order_status values that matter here. */
+const CASHFREE_PAID = 'PAID';
+const CASHFREE_ACTIVE = 'ACTIVE';
+
 @Injectable()
 export class CheckoutService {
   private readonly logger = new Logger(CheckoutService.name);
@@ -71,6 +85,7 @@ export class CheckoutService {
     private readonly whatsapp: WhatsAppService,
     private readonly payments: PaymentsService,
     config: ConfigService<Env, true>,
+    private readonly orderTransitions: OrderTransitionService,
   ) {
     // Placeholder credentials cannot open a real payment session. Production
     // boot already refuses them outright (see env validation); locally this
@@ -364,6 +379,85 @@ export class CheckoutService {
     };
   }
 
+  /**
+   * Asks Cashfree directly whether a prepaid order has been paid, and applies
+   * the answer.
+   *
+   * The webhook remains the primary signal; this is what the app calls the
+   * moment the SDK reports success, so the buyer is not left watching a
+   * "payment pending" screen while the webhook is in flight, and so a lost
+   * webhook cannot strand a paid order. Both paths make the same transition
+   * under a row lock, and the transition is a no-op once applied, so
+   * whichever lands second changes nothing.
+   *
+   * While the order is still unpaid and Cashfree's order is still open, the
+   * live payment session is returned so the buyer can retry; if no session
+   * was ever opened (Cashfree was unreachable at placement) one is opened now.
+   */
+  async confirmPayment(userId: string, orderId: string): Promise<PaymentCheck> {
+    const order = await this.orders.findOne({ where: { id: orderId, userId } });
+
+    if (!order) {
+      throw new NotFoundException('Order not found');
+    }
+
+    if (order.paymentMethod === PaymentMethod.COD) {
+      throw new ConflictException({
+        code: 'NOT_PREPAID',
+        message: 'This order is paid on delivery.',
+      });
+    }
+
+    if (order.paymentStatus === PaymentStatus.PAID) {
+      return toPaymentCheck(order, null);
+    }
+
+    if (!order.cashfreeOrderId) {
+      const sessionId =
+        order.status === OrderStatus.ORDERED ? await this.openPaymentSession(order, userId) : null;
+      return toPaymentCheck(order, sessionId);
+    }
+
+    const snapshot = await this.payments.reconcilePayment(order.cashfreeOrderId);
+
+    if (snapshot.orderStatus === CASHFREE_PAID) {
+      const updated = await this.dataSource.transaction(async (manager) => {
+        const locked = await manager.findOne(Order, {
+          where: { id: order.id },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!locked || locked.paymentStatus === PaymentStatus.PAID) {
+          return locked ?? order;
+        }
+
+        if (locked.status === OrderStatus.ORDERED) {
+          const result = await this.orderTransitions.transition(
+            manager,
+            locked.id,
+            statusAfterSuccessfulPayment(locked.paymentMethod),
+            { paymentStatus: PaymentStatus.PAID },
+          );
+          return result.order;
+        }
+
+        // Money arrived for an order that has since moved on (typically
+        // cancelled while the buyer was on the payment page). Record the
+        // payment so it shows up for a refund rather than vanishing.
+        this.logger.warn(
+          `Order ${locked.orderNumber} paid while ${locked.status}; flagged for refund`,
+        );
+        return this.orderTransitions.setPaymentStatus(manager, locked.id, PaymentStatus.PAID);
+      });
+
+      return toPaymentCheck(updated, null);
+    }
+
+    const canRetry =
+      order.status === OrderStatus.ORDERED && snapshot.orderStatus === CASHFREE_ACTIVE;
+    return toPaymentCheck(order, canRetry ? (snapshot.paymentSessionId ?? null) : null);
+  }
+
   private async openPaymentSession(order: Order, userId: string): Promise<string | null> {
     if (!this.cashfreeEnabled) {
       this.logger.warn(
@@ -540,5 +634,13 @@ function snapshotAddress(address: Address): ShippingAddressSnapshot {
     city: address.city,
     state: address.state,
     pincode: address.pincode,
+  };
+}
+
+function toPaymentCheck(order: Order, paymentSessionId: string | null): PaymentCheck {
+  return {
+    status: order.status,
+    paymentStatus: order.paymentStatus,
+    paymentSessionId,
   };
 }

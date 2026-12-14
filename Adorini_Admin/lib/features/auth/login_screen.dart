@@ -4,8 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/network/dio_client.dart';
 import '../../core/theme/app_typography.dart';
-import '../products/add_product_screen.dart';
 import '../products/admin_catalog_api.dart';
+import '../shell/admin_shell.dart';
 import 'auth_api.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -97,7 +97,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => const AddProductScreen()),
+        MaterialPageRoute<void>(builder: (_) => const AdminShell()),
       );
     } on DioException catch (e) {
       setState(() => _error = _messageFrom(e));

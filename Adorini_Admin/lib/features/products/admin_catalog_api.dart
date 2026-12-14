@@ -56,6 +56,18 @@ class AdminProduct {
     required this.id,
     required this.slug,
     required this.name,
+    this.description,
+    required this.categoryId,
+    this.brandId,
+    required this.pricePaise,
+    this.compareAtPricePaise,
+    required this.fabricType,
+    this.printTechnique,
+    required this.isFreeSize,
+    this.pieces,
+    required this.isActive,
+    required this.hasSizeChart,
+    required this.variantCount,
   });
 
   factory AdminProduct.fromJson(Map<String, dynamic> json) {
@@ -63,12 +75,109 @@ class AdminProduct {
       id: json['id'] as String,
       slug: json['slug'] as String,
       name: json['name'] as String,
+      description: json['description'] as String?,
+      categoryId: json['categoryId'] as String,
+      brandId: json['brandId'] as String?,
+      pricePaise: json['pricePaise'] as int,
+      compareAtPricePaise: json['compareAtPricePaise'] as int?,
+      fabricType: json['fabricType'] as String,
+      printTechnique: json['printTechnique'] as String?,
+      isFreeSize: json['isFreeSize'] as bool? ?? false,
+      pieces: json['pieces'] as int?,
+      isActive: json['isActive'] as bool? ?? true,
+      hasSizeChart: json['hasSizeChart'] as bool? ?? false,
+      variantCount: json['variantCount'] as int? ?? 0,
     );
   }
 
   final String id;
   final String slug;
   final String name;
+  final String? description;
+  final String categoryId;
+  final String? brandId;
+  final int pricePaise;
+  final int? compareAtPricePaise;
+  final String fabricType;
+  final String? printTechnique;
+  final bool isFreeSize;
+  final int? pieces;
+  final bool isActive;
+  final bool hasSizeChart;
+  final int variantCount;
+}
+
+class AdminVariant {
+  const AdminVariant({
+    required this.id,
+    required this.productId,
+    required this.sku,
+    required this.nominalSize,
+    required this.colour,
+    this.pricePaise,
+    required this.stockQuantity,
+    required this.isActive,
+  });
+
+  factory AdminVariant.fromJson(Map<String, dynamic> json) {
+    return AdminVariant(
+      id: json['id'] as String,
+      productId: json['productId'] as String,
+      sku: json['sku'] as String,
+      nominalSize: json['nominalSize'] as int,
+      colour: json['colour'] as String,
+      pricePaise: json['pricePaise'] as int?,
+      stockQuantity: json['stockQuantity'] as int,
+      isActive: json['isActive'] as bool? ?? true,
+    );
+  }
+
+  final String id;
+  final String productId;
+  final String sku;
+  final int nominalSize;
+  final String colour;
+  final int? pricePaise;
+  final int stockQuantity;
+  final bool isActive;
+}
+
+class AdminEnquiry {
+  const AdminEnquiry({
+    required this.id,
+    required this.productId,
+    required this.productName,
+    required this.requestedSize,
+    required this.contactPhone,
+    this.message,
+    required this.status,
+    this.adminResponse,
+    required this.createdAt,
+  });
+
+  factory AdminEnquiry.fromJson(Map<String, dynamic> json) {
+    return AdminEnquiry(
+      id: json['id'] as String,
+      productId: json['productId'] as String,
+      productName: json['productName'] as String,
+      requestedSize: json['requestedSize'] as String,
+      contactPhone: json['contactPhone'] as String,
+      message: json['message'] as String?,
+      status: json['status'] as String,
+      adminResponse: json['adminResponse'] as String?,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+    );
+  }
+
+  final String id;
+  final String productId;
+  final String productName;
+  final String requestedSize;
+  final String contactPhone;
+  final String? message;
+  final String status;
+  final String? adminResponse;
+  final DateTime createdAt;
 }
 
 /// One image the caller selected to upload, already read into memory —
@@ -142,6 +251,24 @@ class AdminCatalogApi {
         .toList();
   }
 
+  Future<List<AdminProduct>> listProducts({
+    bool includeInactive = true,
+    int limit = 100,
+    int offset = 0,
+  }) async {
+    final Response<List<dynamic>> response = await _dio.get<List<dynamic>>(
+      ApiConstants.adminProducts,
+      queryParameters: <String, dynamic>{
+        'includeInactive': includeInactive,
+        'limit': limit,
+        'offset': offset,
+      },
+    );
+    return response.data!
+        .map((dynamic json) => AdminProduct.fromJson(json as Map<String, dynamic>))
+        .toList();
+  }
+
   Future<AdminProduct> createProduct({
     required String slug,
     required String name,
@@ -176,8 +303,30 @@ class AdminCatalogApi {
     return AdminProduct.fromJson(response.data!);
   }
 
-  Future<void> createVariant(String productId, VariantInput variant) async {
-    await _dio.post<Map<String, dynamic>>(
+  Future<AdminProduct> updateProduct(
+    String productId,
+    Map<String, dynamic> patch,
+  ) async {
+    final Response<Map<String, dynamic>> response =
+        await _dio.patch<Map<String, dynamic>>(
+      ApiConstants.adminProduct(productId),
+      data: patch,
+    );
+    return AdminProduct.fromJson(response.data!);
+  }
+
+  Future<List<AdminVariant>> listVariants(String productId) async {
+    final Response<List<dynamic>> response = await _dio.get<List<dynamic>>(
+      ApiConstants.adminProductVariants(productId),
+    );
+    return response.data!
+        .map((dynamic json) => AdminVariant.fromJson(json as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<AdminVariant> createVariant(String productId, VariantInput variant) async {
+    final Response<Map<String, dynamic>> response =
+        await _dio.post<Map<String, dynamic>>(
       ApiConstants.adminVariants,
       data: <String, dynamic>{
         'productId': productId,
@@ -188,6 +337,19 @@ class AdminCatalogApi {
         if (variant.pricePaise != null) 'pricePaise': variant.pricePaise,
       },
     );
+    return AdminVariant.fromJson(response.data!);
+  }
+
+  Future<AdminVariant> updateVariant(
+    String variantId,
+    Map<String, dynamic> patch,
+  ) async {
+    final Response<Map<String, dynamic>> response =
+        await _dio.patch<Map<String, dynamic>>(
+      ApiConstants.adminVariant(variantId),
+      data: patch,
+    );
+    return AdminVariant.fromJson(response.data!);
   }
 
   /// Uploads gallery images for a product, in list order — the first image
@@ -217,5 +379,39 @@ class AdminCatalogApi {
       ApiConstants.adminProductMedia(productId),
       data: form,
     );
+  }
+
+  Future<List<AdminEnquiry>> listEnquiries({
+    String? status,
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final Response<List<dynamic>> response = await _dio.get<List<dynamic>>(
+      ApiConstants.adminSizeEnquiries,
+      queryParameters: <String, dynamic>{
+        'status': ?status,
+        'limit': limit,
+        'offset': offset,
+      },
+    );
+    return response.data!
+        .map((dynamic json) => AdminEnquiry.fromJson(json as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<AdminEnquiry> respondToEnquiry({
+    required String enquiryId,
+    required String status,
+    String? adminResponse,
+  }) async {
+    final Response<Map<String, dynamic>> response =
+        await _dio.patch<Map<String, dynamic>>(
+      ApiConstants.adminSizeEnquiry(enquiryId),
+      data: <String, dynamic>{
+        'status': status,
+        'adminResponse': ?adminResponse,
+      },
+    );
+    return AdminEnquiry.fromJson(response.data!);
   }
 }

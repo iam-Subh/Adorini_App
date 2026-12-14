@@ -1,10 +1,20 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { QueryFailedError } from 'typeorm';
+import { DataSource, QueryFailedError } from 'typeorm';
 
-import { UsersService } from './users.service';
-import { Referral, User } from '../../../database/entities';
+import { UsersService, deletedPhonePlaceholder } from './users.service';
+import {
+  Address,
+  CartItem,
+  Order,
+  RefreshToken,
+  Referral,
+  ReturnRequest,
+  Review,
+  User,
+  WishlistItem,
+} from '../../../database/entities';
 import { ReferralStatus } from '../../../common/enums/domain.enums';
 import { StorageService } from '../../../providers/storage/storage.service';
 
@@ -38,14 +48,31 @@ describe('UsersService', () => {
   let usersSave: jest.Mock;
   let usersUpdate: jest.Mock;
   let referralsFind: jest.Mock;
-  let storage: { uploadFile: jest.Mock };
+  let storage: { uploadFile: jest.Mock; deleteFile: jest.Mock };
+  let manager: {
+    findOne: jest.Mock;
+    count: jest.Mock;
+    find: jest.Mock;
+    delete: jest.Mock;
+    save: jest.Mock;
+  };
 
   beforeEach(async () => {
     usersFindOne = jest.fn().mockResolvedValue(makeUser());
     usersSave = jest.fn().mockImplementation((u: User) => Promise.resolve(u));
     usersUpdate = jest.fn().mockResolvedValue({ affected: 1 });
     referralsFind = jest.fn().mockResolvedValue([]);
-    storage = { uploadFile: jest.fn().mockResolvedValue('https://cdn.example.com/uploaded.jpg') };
+    storage = {
+      uploadFile: jest.fn().mockResolvedValue('https://cdn.example.com/uploaded.jpg'),
+      deleteFile: jest.fn().mockResolvedValue(undefined),
+    };
+    manager = {
+      findOne: jest.fn().mockResolvedValue(makeUser()),
+      count: jest.fn().mockResolvedValue(0),
+      find: jest.fn().mockResolvedValue([]),
+      delete: jest.fn().mockResolvedValue({ affected: 0 }),
+      save: jest.fn().mockImplementation((_entity: unknown, u: User) => Promise.resolve(u)),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -56,6 +83,12 @@ describe('UsersService', () => {
         },
         { provide: getRepositoryToken(Referral), useValue: { find: referralsFind } },
         { provide: StorageService, useValue: storage },
+        {
+          provide: DataSource,
+          useValue: {
+            transaction: jest.fn((work: (m: typeof manager) => unknown) => work(manager)),
+          },
+        },
       ],
     }).compile();
 
@@ -241,6 +274,81 @@ describe('UsersService', () => {
         'R2 unavailable',
       );
       expect(usersSave).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deleteAccount', () => {
+    it('anonymises the user and removes personal rows', async () => {
+      manager.findOne.mockResolvedValue(
+        makeUser({
+          email: 'a@b.com',
+          fullName: 'Priya',
+          googleId: 'g-1',
+          referralCode: 'ABCD2345',
+          profilePhotoKey: 'avatars/user-1.jpg',
+        }),
+      );
+      manager.find.mockResolvedValue([{ id: 'm-1', objectKey: 'reviews/p.jpg' }]);
+
+      await service.deleteAccount('user-1');
+
+      const saved = (manager.save.mock.calls as [unknown, User][])[0][1];
+      expect(saved.phone).toBe(deletedPhonePlaceholder('user-1'));
+      expect(saved.phone).not.toMatch(/^\d+$/);
+      expect(saved.email).toBeNull();
+      expect(saved.fullName).toBeNull();
+      expect(saved.googleId).toBeNull();
+      expect(saved.referralCode).toBeNull();
+      expect(saved.profilePhotoKey).toBeNull();
+      expect(saved.isPhoneVerified).toBe(false);
+
+      const deletedEntities = (manager.delete.mock.calls as [unknown, unknown][]).map(
+        (call) => call[0],
+      );
+      expect(deletedEntities).toEqual(
+        expect.arrayContaining([Review, Address, CartItem, WishlistItem, RefreshToken]),
+      );
+      expect(storage.deleteFile).toHaveBeenCalledWith('reviews/p.jpg');
+      expect(storage.deleteFile).toHaveBeenCalledWith('avatars/user-1.jpg');
+    });
+
+    it('refuses while an order is still in fulfilment', async () => {
+      manager.count.mockImplementation((entity: unknown) =>
+        Promise.resolve(entity === Order ? 1 : 0),
+      );
+
+      await expect(service.deleteAccount('user-1')).rejects.toBeInstanceOf(ConflictException);
+      expect(manager.save).not.toHaveBeenCalled();
+      expect(manager.delete).not.toHaveBeenCalled();
+    });
+
+    it('refuses while a return is still open', async () => {
+      manager.count.mockImplementation((entity: unknown) =>
+        Promise.resolve(entity === ReturnRequest ? 1 : 0),
+      );
+
+      await expect(service.deleteAccount('user-1')).rejects.toBeInstanceOf(ConflictException);
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it('404s when the account is already gone', async () => {
+      manager.findOne.mockResolvedValue(null);
+
+      await expect(service.deleteAccount('user-1')).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('still succeeds when a stored file cannot be removed', async () => {
+      manager.findOne.mockResolvedValue(makeUser({ profilePhotoKey: 'avatars/user-1.jpg' }));
+      storage.deleteFile.mockRejectedValue(new Error('R2 down'));
+
+      await expect(service.deleteAccount('user-1')).resolves.toBeUndefined();
+    });
+
+    it('builds a placeholder that fits the phone column and is unique per user', () => {
+      const a = deletedPhonePlaceholder('3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d');
+      const b = deletedPhonePlaceholder('9a8b7c6d-5e4f-4a3b-8c1d-0e9f8a7b6c5d');
+      expect(a.length).toBeLessThanOrEqual(15);
+      expect(a).not.toBe(b);
     });
   });
 });

@@ -129,6 +129,15 @@ class AuthController extends Notifier<AuthState> {
         // strand the user in a session they asked to end.
       }
     }
+    await _forgetLocalSession();
+  }
+
+  /// Called after the account was deleted. The server has already revoked
+  /// every session, so there is nothing to revoke here — only local state to
+  /// clear.
+  Future<void> completeAccountDeletion() => _forgetLocalSession();
+
+  Future<void> _forgetLocalSession() async {
     await _tokenStorage.clear();
     // Drop Google's cached account too, so the next sign-in shows the picker.
     // Without this the plugin silently reuses the last account, and a shopper

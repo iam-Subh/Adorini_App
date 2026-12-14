@@ -18,6 +18,7 @@ import '../../../checkout/data/checkout_api.dart';
 import '../../../checkout/domain/checkout_providers.dart';
 import '../../domain/account_providers.dart';
 import '../profile_initial.dart';
+import '../widgets/saved_addresses_sheet.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
   const EditProfileScreen({super.key});
@@ -138,6 +139,31 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen>
     _editVersion++;
     if (_saveStatus != _SaveStatus.saving && _saveStatus != _SaveStatus.save) {
       setState(() => _saveStatus = _SaveStatus.save);
+    }
+  }
+
+  /// Opens the saved-addresses sheet, then re-reads the default address.
+  ///
+  /// The re-read matters: Save writes this form's city / state / PIN back to
+  /// the default address, so values left over from before an edit, a delete
+  /// or a change of default in the sheet would overwrite it.
+  Future<void> _manageAddresses() async {
+    await SavedAddressesSheet.show(context);
+    if (!mounted) return;
+    try {
+      final List<Address> addresses = await ref.refresh(addressListProvider.future);
+      if (!mounted) return;
+      final Address? defaultAddress = _findDefaultAddress(addresses);
+      setState(() {
+        _defaultAddress = defaultAddress;
+        if (defaultAddress != null) {
+          _pincodeController.text = defaultAddress.pincode;
+          _cityController.text = defaultAddress.city;
+          _state = defaultAddress.state;
+        }
+      });
+    } catch (_) {
+      // The form keeps its values; the next save will surface any real problem.
     }
   }
 
@@ -399,9 +425,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen>
                           : null;
                     },
                     onStateTap: _openStatePicker,
-                    onManageAddress: () => _showMessage(
-                      'Saved Address management is coming soon.',
-                    ),
+                    onManageAddress: _manageAddresses,
                   ),
                 ],
               ),

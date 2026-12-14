@@ -6,14 +6,33 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, Repository } from 'typeorm';
+import { DataSource, QueryFailedError, Repository } from 'typeorm';
 
-import { FitTag, OrderStatus, ReturnStatus } from '../../../common/enums/domain.enums';
+import {
+  FitTag,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+  ReturnStatus,
+} from '../../../common/enums/domain.enums';
 import { Order } from '../../../database/entities/order.entity';
 import { OrderItem } from '../../../database/entities/order-item.entity';
+import { ProductVariant } from '../../../database/entities/product-variant.entity';
 import { ReturnRequest } from '../../../database/entities/return-request.entity';
 
 const PG_UNIQUE_VIOLATION = '23505';
+
+/**
+ * Allowed review moves. A return is decided once (approve / reject), then the
+ * approved goods either arrive (complete) or never do (reject). Nothing moves
+ * backwards — re-opening a completed return would restock the same units twice.
+ */
+const REVIEW_TRANSITIONS: Record<ReturnStatus, readonly ReturnStatus[]> = {
+  [ReturnStatus.REQUESTED]: [ReturnStatus.APPROVED, ReturnStatus.REJECTED],
+  [ReturnStatus.APPROVED]: [ReturnStatus.COMPLETED, ReturnStatus.REJECTED],
+  [ReturnStatus.REJECTED]: [],
+  [ReturnStatus.COMPLETED]: [],
+};
 
 /**
  * The PRD's post-delivery return window.
@@ -43,6 +62,16 @@ export interface ReturnRequestView {
   resolvedAt: string | null;
 }
 
+/** What staff see: the buyer view plus who to contact and what to refund. */
+export interface AdminReturnRequestView extends ReturnRequestView {
+  customerName: string | null;
+  customerPhone: string | null;
+  paymentMethod: PaymentMethod | null;
+  paymentStatus: PaymentStatus | null;
+  /** Unit price × returned quantity — what a full refund of this line is. */
+  refundAmountPaise: number;
+}
+
 export interface EligibleItem {
   orderItemId: string;
   productName: string;
@@ -62,6 +91,7 @@ export class ReturnsService {
     @InjectRepository(ReturnRequest) private readonly returns: Repository<ReturnRequest>,
     @InjectRepository(Order) private readonly orders: Repository<Order>,
     @InjectRepository(OrderItem) private readonly orderItems: Repository<OrderItem>,
+    private readonly dataSource: DataSource,
   ) {}
 
   /**
@@ -181,7 +211,11 @@ export class ReturnsService {
   }
 
   /** Admin review queue. */
-  async listAll(status: ReturnStatus | undefined, limit: number, offset: number) {
+  async listAll(
+    status: ReturnStatus | undefined,
+    limit: number,
+    offset: number,
+  ): Promise<AdminReturnRequestView[]> {
     const rows = await this.returns.find({
       where: status ? { status } : {},
       relations: { order: true, orderItem: true },
@@ -190,7 +224,7 @@ export class ReturnsService {
       skip: offset,
     });
 
-    return rows.map((row) => this.toView(row, row.order, row.orderItem));
+    return rows.map((row) => this.toAdminView(row, row.order, row.orderItem));
   }
 
   /**
@@ -206,26 +240,61 @@ export class ReturnsService {
     id: string,
     status: ReturnStatus,
     adminNote?: string | null,
-  ): Promise<ReturnRequestView> {
-    const request = await this.returns.findOne({
-      where: { id },
-      relations: { order: true, orderItem: true },
+  ): Promise<AdminReturnRequestView> {
+    return this.dataSource.transaction(async (manager) => {
+      // Locked so two staff members completing the same return cannot both
+      // restock it. Relations are loaded separately: Postgres refuses
+      // FOR UPDATE across the outer joins a relation load would add.
+      const request = await manager.findOne(ReturnRequest, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!request) {
+        throw new NotFoundException('Return request not found');
+      }
+
+      if (request.status !== status && !REVIEW_TRANSITIONS[request.status].includes(status)) {
+        throw new ConflictException({
+          code: 'RETURN_STATUS_LOCKED',
+          message: `A ${request.status.toLowerCase()} return cannot be moved to ${status.toLowerCase()}.`,
+        });
+      }
+
+      const [order, item] = await Promise.all([
+        manager.findOne(Order, { where: { id: request.orderId } }),
+        manager.findOne(OrderItem, { where: { id: request.orderItemId } }),
+      ]);
+
+      const becameCompleted =
+        status === ReturnStatus.COMPLETED && request.status !== ReturnStatus.COMPLETED;
+
+      request.status = status;
+      if (adminNote !== undefined) {
+        request.adminNote = adminNote;
+      }
+      if (
+        (status === ReturnStatus.COMPLETED || status === ReturnStatus.REJECTED) &&
+        !request.resolvedAt
+      ) {
+        request.resolvedAt = new Date();
+      }
+
+      const saved = await manager.save(ReturnRequest, request);
+
+      // The goods are back on the shelf, so they can be sold again. A variant
+      // deleted since the sale (variantId nulled) has nowhere to go back to.
+      if (becameCompleted && item?.variantId) {
+        await manager.increment(
+          ProductVariant,
+          { id: item.variantId },
+          'stockQuantity',
+          request.quantity,
+        );
+      }
+
+      return this.toAdminView(saved, order as Order, item as OrderItem);
     });
-
-    if (!request) {
-      throw new NotFoundException('Return request not found');
-    }
-
-    request.status = status;
-    if (adminNote !== undefined) {
-      request.adminNote = adminNote;
-    }
-    if (status === ReturnStatus.COMPLETED || status === ReturnStatus.REJECTED) {
-      request.resolvedAt = new Date();
-    }
-
-    const saved = await this.returns.save(request);
-    return this.toView(saved, request.order, request.orderItem);
   }
 
   // ---- internals ----
@@ -258,6 +327,21 @@ export class ReturnsService {
     const closesAt = order.deliveredAt.getTime() + RETURN_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
     return Date.now() <= closesAt;
+  }
+
+  private toAdminView(
+    request: ReturnRequest,
+    order: Order,
+    item: OrderItem,
+  ): AdminReturnRequestView {
+    return {
+      ...this.toView(request, order, item),
+      customerName: order?.shippingAddress?.recipientName ?? null,
+      customerPhone: order?.shippingAddress?.recipientPhone ?? null,
+      paymentMethod: order?.paymentMethod ?? null,
+      paymentStatus: order?.paymentStatus ?? null,
+      refundAmountPaise: (item?.unitPricePaise ?? 0) * request.quantity,
+    };
   }
 
   private toView(request: ReturnRequest, order: Order, item: OrderItem): ReturnRequestView {

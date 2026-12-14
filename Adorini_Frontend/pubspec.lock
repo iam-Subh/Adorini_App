@@ -222,6 +222,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.4.2"
+  flutter_cashfree_pg_sdk:
+    dependency: "direct main"
+    description:
+      name: flutter_cashfree_pg_sdk
+      sha256: "2071469bf500b0ae269613ca35080bd9156f6fe1fe42079e0e46fd5242165488"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.8.0+56"
   flutter_lints:
     dependency: "direct dev"
     description:

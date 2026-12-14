@@ -2,7 +2,10 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Patch,
   Post,
   UnsupportedMediaTypeException,
@@ -51,6 +54,25 @@ export class UsersController {
   @ApiResponse({ status: 409, description: 'That email is already in use' })
   updateProfile(@CurrentUser() user: AuthUser, @Body() dto: UpdateProfileDto): Promise<PublicUser> {
     return this.users.updateProfile(user.id, dto);
+  }
+
+  @Delete('me')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Delete the signed-in account',
+    description: [
+      'Removes personal data (name, email, phone, Google link, avatar, addresses, cart, wishlist, reviews) and ends every session.',
+      'Order history is kept, without the personal details, because invoices must be retained by law.',
+      'Refused while an order is still in fulfilment or a return is still open.',
+    ].join('\n'),
+  })
+  @ApiResponse({ status: 204, description: 'Account deleted' })
+  @ApiResponse({
+    status: 409,
+    description: 'ACCOUNT_HAS_ACTIVE_ORDERS or ACCOUNT_HAS_OPEN_RETURNS',
+  })
+  deleteAccount(@CurrentUser() user: AuthUser): Promise<void> {
+    return this.users.deleteAccount(user.id);
   }
 
   @Post('me/avatar')

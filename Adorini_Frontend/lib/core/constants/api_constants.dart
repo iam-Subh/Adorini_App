@@ -54,6 +54,8 @@ class ApiConstants {
   static const String checkoutPlace = '/checkout/place';
   static String verifyCod(String orderId) => '/checkout/orders/$orderId/verify-cod';
   static String resendCod(String orderId) => '/checkout/orders/$orderId/resend-cod';
+  static String confirmPayment(String orderId) =>
+      '/checkout/orders/$orderId/confirm-payment';
 
   // ---- orders ----
   static const String orders = '/orders';
@@ -68,6 +70,7 @@ class ApiConstants {
   static String requestReturn(String orderId) => '/returns/orders/$orderId';
 
   // ---- users ----
+  /// GET / PATCH the profile; DELETE erases the account.
   static const String me = '/users/me';
   static const String avatar = '/users/me/avatar';
   static const String referralCode = '/users/me/referral-code';

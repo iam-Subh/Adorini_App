@@ -130,6 +130,15 @@ export const envSchema = z.object({
   // ---- Delhivery (direct REST — see ADR-004) ----
   DELHIVERY_API_TOKEN: z.string().min(1),
   DELHIVERY_BASE_URL: z.url().default('https://track.delhivery.com'),
+  /**
+   * The pickup (warehouse) name exactly as registered in the Delhivery
+   * dashboard. When set, "ship" in the admin app books the parcel with
+   * Delhivery and records the waybill automatically; when empty, staff book
+   * it in Delhivery themselves and type the waybill in.
+   */
+  DELHIVERY_PICKUP_LOCATION: z.string().trim().default(''),
+  /** Parcel weight sent when booking, in grams. One kurta set is ~500 g. */
+  DELHIVERY_DEFAULT_WEIGHT_GRAMS: z.coerce.number().int().positive().default(500),
 
   /**
    * Shared secret for the inbound Delhivery webhook endpoint.

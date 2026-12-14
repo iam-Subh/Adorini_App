@@ -16,12 +16,14 @@ import {
   CreateReturnDto,
   EligibleItemDto,
   ListReturnsQueryDto,
+  AdminReturnRequestDto,
   ReturnRequestDto,
   ReviewReturnDto,
 } from '../dto/returns.dto';
 import {
   ReturnsService,
   type EligibleItem,
+  type AdminReturnRequestView,
   type ReturnRequestView,
 } from '../services/returns.service';
 import { AdminGuard } from '../../../common/guards/admin.guard';
@@ -94,9 +96,9 @@ export class AdminReturnsController {
 
   @Get()
   @ApiOperation({ summary: 'Review queue for return requests' })
-  @ApiResponse({ status: 200, type: [ReturnRequestDto] })
+  @ApiResponse({ status: 200, type: [AdminReturnRequestDto] })
   @ApiResponse({ status: 403, description: 'Not an administrator' })
-  list(@Query() query: ListReturnsQueryDto): Promise<ReturnRequestView[]> {
+  list(@Query() query: ListReturnsQueryDto): Promise<AdminReturnRequestView[]> {
     return this.returns.listAll(query.status, query.limit, query.offset);
   }
 
@@ -106,11 +108,12 @@ export class AdminReturnsController {
     description:
       'No money moves here. Refunds need the Cashfree refund API for prepaid and a manual path for COD; issuing wallet credit instead would silently convert a cash refund into store credit.',
   })
-  @ApiResponse({ status: 200, type: ReturnRequestDto })
+  @ApiResponse({ status: 200, type: AdminReturnRequestDto })
+  @ApiResponse({ status: 409, description: 'RETURN_STATUS_LOCKED — not an allowed move' })
   review(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ReviewReturnDto,
-  ): Promise<ReturnRequestView> {
+  ): Promise<AdminReturnRequestView> {
     return this.returns.review(id, dto.status, dto.adminNote);
   }
 }

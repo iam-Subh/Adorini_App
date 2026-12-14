@@ -344,10 +344,7 @@ export class AdminCatalogService {
    * storefront. A supplied one is still validated - passing an id that does not
    * exist is a mistake worth reporting, even for a field nobody displays.
    */
-  private async assertCategoryAndBrandExist(
-    categoryId: string,
-    brandId?: string,
-  ): Promise<void> {
+  private async assertCategoryAndBrandExist(categoryId: string, brandId?: string): Promise<void> {
     const [categoryCount, brandCount] = await Promise.all([
       this.categories.countBy({ id: categoryId }),
       brandId === undefined ? Promise.resolve(1) : this.brands.countBy({ id: brandId }),
@@ -389,6 +386,7 @@ export class AdminCatalogService {
       id: product.id,
       slug: product.slug,
       name: product.name,
+      description: product.description ?? null,
       categoryId: product.categoryId,
       brandId: product.brandId ?? null,
       pricePaise: product.pricePaise,

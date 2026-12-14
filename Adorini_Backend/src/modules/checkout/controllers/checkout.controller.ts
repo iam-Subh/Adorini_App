@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Post,
@@ -13,11 +15,12 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import {
   CodResentDto,
   CodVerifiedDto,
+  PaymentCheckDto,
   PlaceOrderDto,
   PlacedOrderDto,
   VerifyCodDto,
 } from '../dto/checkout.dto';
-import { CheckoutService, type PlacedOrder } from '../services/checkout.service';
+import { CheckoutService, type PaymentCheck, type PlacedOrder } from '../services/checkout.service';
 import { CartQueryDto, CartViewDto } from '../../cart/dto/cart.dto';
 import { CartService, type CartView } from '../../cart/services/cart.service';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
@@ -92,6 +95,26 @@ export class CheckoutController {
     @Body() dto: VerifyCodDto,
   ): Promise<{ status: OrderStatus }> {
     return this.checkout.verifyCodOtp(user.id, orderId, dto.otp);
+  }
+
+  @Post('orders/:id/confirm-payment')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Check a prepaid payment with Cashfree and apply the result',
+    description: [
+      'Call when the Cashfree SDK reports success, or to retry a payment. Safe to call repeatedly and safe to race the webhook.',
+      '',
+      'Returns the order status and, while the order is still unpaid and payable, a `paymentSessionId` to reopen with the SDK.',
+    ].join('\n'),
+  })
+  @ApiResponse({ status: 200, type: PaymentCheckDto })
+  @ApiResponse({ status: 404, description: 'Order not found' })
+  @ApiResponse({ status: 409, description: 'NOT_PREPAID — a COD order' })
+  confirmPayment(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) orderId: string,
+  ): Promise<PaymentCheck> {
+    return this.checkout.confirmPayment(user.id, orderId);
   }
 
   @Post('orders/:id/resend-cod')

@@ -87,6 +87,34 @@ class PlacedOrder {
   final bool requiresCodVerification;
 }
 
+/// Result of `POST /checkout/orders/:id/confirm-payment` — where a prepaid
+/// order's payment stands, straight from Cashfree.
+class PaymentCheck {
+  const PaymentCheck({
+    required this.status,
+    required this.paymentStatus,
+    this.paymentSessionId,
+  });
+
+  factory PaymentCheck.fromJson(Map<String, dynamic> json) {
+    return PaymentCheck(
+      status: OrderStatus.fromWire(json['status'] as String),
+      paymentStatus: PaymentStatus.fromWire(json['paymentStatus'] as String),
+      paymentSessionId: json['paymentSessionId'] as String?,
+    );
+  }
+
+  final OrderStatus status;
+  final PaymentStatus paymentStatus;
+
+  /// Set while the order is unpaid and Cashfree will still take payment —
+  /// reopen it with the SDK to retry. Null once paid, expired or cancelled.
+  final String? paymentSessionId;
+
+  bool get isPaid => paymentStatus == PaymentStatus.paid;
+  bool get canRetry => !isPaid && paymentSessionId != null;
+}
+
 class CheckoutApi {
   CheckoutApi(this._dio);
 
@@ -127,22 +155,47 @@ class CheckoutApi {
     return Address.fromJson(response.data!);
   }
 
+  /// Partial update — only the fields passed are changed. [line2] is the
+  /// exception: pass [clearLine2] to remove a previously saved line 2.
   Future<Address> updateAddress({
     required String id,
+    String? recipientName,
+    String? recipientPhone,
+    String? line1,
+    String? line2,
+    bool clearLine2 = false,
     String? city,
     String? state,
     String? pincode,
+    bool? isDefault,
   }) async {
     final Response<Map<String, dynamic>> response =
         await _dio.patch<Map<String, dynamic>>(
       ApiConstants.address(id),
       data: <String, dynamic>{
+        if (recipientName != null) 'recipientName': recipientName,
+        if (recipientPhone != null) 'recipientPhone': recipientPhone,
+        if (line1 != null) 'line1': line1,
+        if (clearLine2) 'line2': null else if (line2 != null) 'line2': line2,
         if (city != null) 'city': city,
         if (state != null) 'state': state,
         if (pincode != null) 'pincode': pincode,
+        // The server only promotes; demoting happens by promoting another.
+        if (isDefault == true) 'isDefault': true,
       },
     );
     return Address.fromJson(response.data!);
+  }
+
+  Future<Address> setDefaultAddress(String id) async {
+    final Response<Map<String, dynamic>> response =
+        await _dio.post<Map<String, dynamic>>(ApiConstants.defaultAddress(id));
+    return Address.fromJson(response.data!);
+  }
+
+  /// Deleting the default promotes the most recently added remaining address.
+  Future<void> deleteAddress(String id) async {
+    await _dio.delete<void>(ApiConstants.address(id));
   }
 
   /// Preview of the amount payable, computed by the same code that runs at
@@ -192,6 +245,14 @@ class CheckoutApi {
       data: <String, String>{'otp': otp},
     );
     return OrderStatus.fromWire(response.data!['status'] as String);
+  }
+
+  /// Asks the backend to check the payment with Cashfree and apply the
+  /// result. Safe to call repeatedly, and safe to race the payment webhook.
+  Future<PaymentCheck> confirmPayment(String orderId) async {
+    final Response<Map<String, dynamic>> response =
+        await _dio.post<Map<String, dynamic>>(ApiConstants.confirmPayment(orderId));
+    return PaymentCheck.fromJson(response.data!);
   }
 
   /// Returns the seconds until the new code expires.

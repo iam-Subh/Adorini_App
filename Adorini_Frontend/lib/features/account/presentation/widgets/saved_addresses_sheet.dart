@@ -1,6 +1,8 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/network/api_error.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/app_typography.dart';
@@ -8,7 +10,10 @@ import '../../../checkout/data/checkout_api.dart';
 import '../../../checkout/domain/checkout_providers.dart';
 import '../../../checkout/presentation/widgets/add_address_sheet.dart';
 
-/// Bottom sheet displaying saved delivery addresses with an option to add new ones.
+enum _AddressAction { edit, makeDefault, delete }
+
+/// Bottom sheet for managing saved delivery addresses: add, edit, set the
+/// default, delete.
 class SavedAddressesSheet extends ConsumerWidget {
   const SavedAddressesSheet({super.key});
 
@@ -19,6 +24,55 @@ class SavedAddressesSheet extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       builder: (BuildContext ctx) => const SavedAddressesSheet(),
     );
+  }
+
+  Future<void> _onAction(
+    BuildContext context,
+    WidgetRef ref,
+    Address address,
+    _AddressAction action,
+  ) async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
+      switch (action) {
+        case _AddressAction.edit:
+          // The sheet refreshes the list itself on save.
+          await AddAddressSheet.show(context, existing: address);
+          return;
+        case _AddressAction.makeDefault:
+          await ref.read(checkoutApiProvider).setDefaultAddress(address.id);
+          messenger.showSnackBar(
+            const SnackBar(content: Text('Default address updated')),
+          );
+        case _AddressAction.delete:
+          final bool? confirmed = await showDialog<bool>(
+            context: context,
+            builder: (BuildContext ctx) => AlertDialog(
+              title: const Text('Delete this address?'),
+              content: Text(address.formatted),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('CANCEL'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                  child: const Text('DELETE'),
+                ),
+              ],
+            ),
+          );
+          if (confirmed != true) return;
+          await ref.read(checkoutApiProvider).deleteAddress(address.id);
+          messenger.showSnackBar(
+            const SnackBar(content: Text('Address deleted')),
+          );
+      }
+      ref.invalidate(addressListProvider);
+    } on DioException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(apiErrorMessage(e))));
+    }
   }
 
   @override
@@ -110,11 +164,13 @@ class SavedAddressesSheet extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: <Widget>[
-                              Text(
-                                address.recipientName,
-                                style: AppTypography.bodyMdBold,
+                              Expanded(
+                                child: Text(
+                                  address.recipientName,
+                                  style: AppTypography.bodyMdBold,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                               if (address.isDefault)
                                 Container(
@@ -132,6 +188,33 @@ class SavedAddressesSheet extends ConsumerWidget {
                                     ),
                                   ),
                                 ),
+                              SizedBox(
+                                width: 32,
+                                height: 32,
+                                child: PopupMenuButton<_AddressAction>(
+                                  tooltip: 'Address options',
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(Icons.more_vert, size: 20),
+                                  onSelected: (_AddressAction action) =>
+                                      _onAction(context, ref, address, action),
+                                  itemBuilder: (BuildContext ctx) =>
+                                      <PopupMenuEntry<_AddressAction>>[
+                                    const PopupMenuItem<_AddressAction>(
+                                      value: _AddressAction.edit,
+                                      child: Text('Edit'),
+                                    ),
+                                    if (!address.isDefault)
+                                      const PopupMenuItem<_AddressAction>(
+                                        value: _AddressAction.makeDefault,
+                                        child: Text('Set as default'),
+                                      ),
+                                    const PopupMenuItem<_AddressAction>(
+                                      value: _AddressAction.delete,
+                                      child: Text('Delete'),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ],
                           ),
                           const SizedBox(height: 6),

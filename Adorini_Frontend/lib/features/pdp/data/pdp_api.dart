@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 
 import '../../../core/constants/api_constants.dart';
@@ -319,6 +321,19 @@ class ReviewItem {
   final List<MediaItem> media;
 }
 
+/// A photo attached to a new review, already read into memory.
+class ReviewPhoto {
+  const ReviewPhoto({
+    required this.bytes,
+    required this.filename,
+    required this.mimeType,
+  });
+
+  final Uint8List bytes;
+  final String filename;
+  final String mimeType;
+}
+
 class ReviewPage {
   const ReviewPage({required this.items, this.nextCursor});
 
@@ -403,12 +418,15 @@ class PdpApi {
     return ReviewPage.fromJson(response.data!);
   }
 
+  /// [photos]: up to 5 JPEG / PNG / WebP images of at most 5 MB each — the
+  /// server rejects anything else.
   Future<ReviewItem> createReview({
     required String slug,
     required int rating,
     String? body,
     FitTag? fitTag,
     int? purchasedNominalSize,
+    List<ReviewPhoto> photos = const <ReviewPhoto>[],
   }) async {
     final FormData formData = FormData.fromMap(<String, dynamic>{
       'rating': rating.toString(),
@@ -417,6 +435,18 @@ class PdpApi {
       if (purchasedNominalSize != null)
         'purchasedNominalSize': purchasedNominalSize.toString(),
     });
+    for (final ReviewPhoto photo in photos) {
+      formData.files.add(
+        MapEntry<String, MultipartFile>(
+          'photos',
+          MultipartFile.fromBytes(
+            photo.bytes,
+            filename: photo.filename,
+            contentType: DioMediaType.parse(photo.mimeType),
+          ),
+        ),
+      );
+    }
     final Response<Map<String, dynamic>> response =
         await _dio.post<Map<String, dynamic>>(
       ApiConstants.productReviews(slug),

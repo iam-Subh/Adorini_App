@@ -20,6 +20,9 @@ import '../features/orders/presentation/screens/returns/returns_list_screen.dart
 import '../features/orders/presentation/screens/returns/return_request_screen.dart';
 import '../features/growth/presentation/screens/wallet_screen.dart';
 import '../features/account/presentation/screens/profile_screen.dart';
+import '../features/account/presentation/screens/delete_account_screen.dart';
+import '../features/account/presentation/screens/settings_screen.dart';
+import '../features/legal/legal_screens.dart';
 import '../features/account/presentation/screens/edit_profile_screen.dart';
 import '../features/splash/presentation/screens/splash_screen.dart';
 import 'app_shell.dart';
@@ -227,6 +230,31 @@ final Provider<GoRouter> appRouterProvider = Provider<GoRouter>((Ref ref) {
                     path: 'returns',
                     builder: (BuildContext c, GoRouterState s) =>
                         const ReturnsListScreen(),
+                  ),
+                  GoRoute(
+                    path: 'settings',
+                    builder: (BuildContext c, GoRouterState s) =>
+                        const SettingsScreen(),
+                    routes: <RouteBase>[
+                      GoRoute(
+                        path: 'delete-account',
+                        builder: (BuildContext c, GoRouterState s) =>
+                            const DeleteAccountScreen(),
+                      ),
+                    ],
+                  ),
+                  GoRoute(
+                    path: 'legal',
+                    builder: (BuildContext c, GoRouterState s) =>
+                        const LegalScreen(),
+                    routes: <RouteBase>[
+                      GoRoute(
+                        path: ':documentId',
+                        builder: (BuildContext c, GoRouterState s) =>
+                            LegalDocumentScreen(
+                                documentId: s.pathParameters['documentId']!),
+                      ),
+                    ],
                   ),
                 ],
               ),

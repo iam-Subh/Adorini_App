@@ -86,6 +86,7 @@ export const adminProductSchema = z.object({
   id: z.uuid(),
   slug: z.string(),
   name: z.string(),
+  description: z.string().nullable(),
   categoryId: z.uuid(),
   brandId: z.uuid().nullable(),
   pricePaise: z.number().int(),

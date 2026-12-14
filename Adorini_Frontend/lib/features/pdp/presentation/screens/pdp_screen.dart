@@ -14,6 +14,8 @@ import '../../../cart/domain/cart_controller.dart';
 import '../../../catalog/domain/catalog_providers.dart';
 import '../../data/pdp_api.dart';
 import '../../domain/pdp_providers.dart';
+import 'all_reviews_screen.dart';
+import '../widgets/review_card.dart';
 import '../widgets/size_enquiry_sheet.dart';
 import '../widgets/write_review_sheet.dart';
 
@@ -437,83 +439,24 @@ class _ReviewsSection extends ConsumerWidget {
               );
             }
             return Column(
-              children: page.items.map((ReviewItem item) {
-                return Container(
-                  margin: const EdgeInsets.only(bottom: AppSpacing.sm),
-                  padding: const EdgeInsets.all(AppSpacing.sm),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    border: Border.all(
-                      color: AppColors.outline.withValues(alpha: 0.16),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                for (final ReviewItem item in page.items) ReviewCard(item: item),
+                if (page.nextCursor != null)
+                  OutlinedButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (BuildContext context) => AllReviewsScreen(
+                          slug: detail.slug,
+                          productName: detail.name,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      'SEE ALL ${detail.reviewSummary.totalCount} REVIEWS',
                     ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          for (int i = 0; i < 5; i++)
-                            Icon(
-                              i < item.rating ? Icons.star : Icons.star_border,
-                              size: 16,
-                              color: AppColors.primary,
-                            ),
-                          const SizedBox(width: AppSpacing.xs),
-                          if (item.isVerifiedPurchase)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.primaryContainer,
-                                borderRadius:
-                                    BorderRadius.circular(AppRadius.full),
-                              ),
-                              child: Text(
-                                'Verified buyer',
-                                style: AppTypography.labelBold.copyWith(
-                                  fontSize: 10,
-                                  color: AppColors.onPrimaryContainer,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      if (item.fitTag != null ||
-                          item.purchasedNominalSize != null) ...<Widget>[
-                        const SizedBox(height: 4),
-                        Text(
-                          <String>[
-                            if (item.purchasedNominalSize != null)
-                              'Size ${item.purchasedNominalSize}',
-                            if (item.fitTag != null) item.fitTag!.label,
-                          ].join(' • '),
-                          style: AppTypography.bodyMd.copyWith(
-                            fontSize: 12,
-                            color: AppColors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                      if (item.body != null && item.body!.isNotEmpty) ...<Widget>[
-                        const SizedBox(height: 6),
-                        Text(item.body!, style: AppTypography.bodyMd),
-                      ],
-                      if (item.reviewerName != null) ...<Widget>[
-                        const SizedBox(height: 4),
-                        Text(
-                          '— ${item.reviewerName}',
-                          style: AppTypography.bodyMd.copyWith(
-                            fontSize: 12,
-                            color: AppColors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                );
-              }).toList(),
+              ],
             );
           },
         ),
