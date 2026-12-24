@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { ZodValidationPipe, cleanupOpenApiDoc } from 'nestjs-zod';
@@ -18,13 +19,27 @@ async function bootstrap(): Promise<void> {
    * difference — and a webhook verifier that fails intermittently is worse than
    * none, because the retries look like an outage.
    */
-  const app = await NestFactory.create(AppModule, { bufferLogs: true, rawBody: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+    rawBody: true,
+  });
   const config = app.get(ConfigService<Env, true>);
   const logger = new Logger('Bootstrap');
 
   const apiPrefix = config.get('API_PREFIX', { infer: true });
   const port = config.get('PORT', { infer: true });
   const nodeEnv = config.get('NODE_ENV', { infer: true });
+
+  /**
+   * In production Caddy terminates TLS on the same host and proxies to this
+   * process, so every connection arrives from 127.0.0.1. Without this, `req.ip`
+   * is the proxy for every buyer and ThrottlerGuard (which keys on it) puts the
+   * whole store behind one shared rate limit.
+   *
+   * `loopback` trusts X-Forwarded-For only from a local proxy: a client calling
+   * the app directly (a phone on the LAN in development) cannot spoof its IP.
+   */
+  app.set('trust proxy', 'loopback');
 
   app.setGlobalPrefix(apiPrefix);
   app.use(helmet());
