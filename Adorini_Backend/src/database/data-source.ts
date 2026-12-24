@@ -4,6 +4,7 @@ import { DataSource, type DataSourceOptions } from 'typeorm';
 
 import { ENTITIES } from './entities';
 import { SnakeNamingStrategy } from './naming.strategy';
+import { databaseSsl } from './ssl';
 
 /**
  * The TypeORM CLI (`migration:generate`, `migration:run`) and the seed runner
@@ -27,7 +28,7 @@ function requireEnv(name: string): string {
 export const dataSourceOptions: DataSourceOptions = {
   type: 'postgres',
   url: requireEnv('DATABASE_URL'),
-  ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : false,
+  ssl: databaseSsl(process.env.DATABASE_SSL === 'true'),
 
   entities: ENTITIES,
 

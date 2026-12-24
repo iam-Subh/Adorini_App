@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { ENTITIES } from './entities';
 import { SnakeNamingStrategy } from './naming.strategy';
+import { databaseSsl } from './ssl';
 import type { Env } from '../config/env.validation';
 
 /**
@@ -22,7 +23,7 @@ import type { Env } from '../config/env.validation';
       useFactory: (config: ConfigService<Env, true>) => ({
         type: 'postgres' as const,
         url: config.get('DATABASE_URL', { infer: true }),
-        ssl: config.get('DATABASE_SSL', { infer: true }) ? { rejectUnauthorized: false } : false,
+        ssl: databaseSsl(config.get('DATABASE_SSL', { infer: true })),
         entities: ENTITIES,
 
         /**
